@@ -17,6 +17,14 @@ on:
         description: Whether to run DB integration tests
         type: boolean
         required: true
+      run-browser-smoke:
+        description: >-
+          Whether to run the Storybook + Playwright smoke job. PR checks keep it on;
+          the production deploy turns it off so a flaky browser run cannot block a
+          release that already passed it on its PR.
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -53,6 +61,7 @@ jobs:
 
   smoke-browser:
     name: Storybook and Playwright smoke
+    if: inputs.run-browser-smoke
     runs-on: ubuntu-latest
     timeout-minutes: 25
     container:

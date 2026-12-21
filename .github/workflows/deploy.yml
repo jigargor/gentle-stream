@@ -58,6 +58,8 @@ jobs:
     secrets: inherit
     with:
       run-integration: true
+      # Browser smoke is a PR gate. Gating prod deploys on it stalled releases for months.
+      run-browser-smoke: false
 
   deploy:
     name: Deploy to Vercel

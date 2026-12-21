@@ -1,14 +1,17 @@
-import { emailVerificationMessage } from "./login-copy";
 import { loginSecondaryButtonStyle } from "./login-style-tokens";
 
 export interface EmailVerificationPanelProps {
+  message: string;
+  email: string;
   onBackToSignIn: () => void;
 }
 
-export function EmailVerificationPanel({ onBackToSignIn }: EmailVerificationPanelProps) {
+export function EmailVerificationPanel({ message, email, onBackToSignIn }: EmailVerificationPanelProps) {
   return (
     <div style={{ display: "grid", gap: "0.8rem" }}>
       <p
+        role="status"
+        aria-live="polite"
         style={{
           fontFamily: "'IM Fell English', Georgia, serif",
           fontSize: "0.88rem",
@@ -18,7 +21,13 @@ export function EmailVerificationPanel({ onBackToSignIn }: EmailVerificationPane
           lineHeight: 1.5,
         }}
       >
-        {emailVerificationMessage}
+        {message}
+        {email ? (
+          <>
+            <br />
+            <strong>{email}</strong>
+          </>
+        ) : null}
       </p>
       <button
         type="button"

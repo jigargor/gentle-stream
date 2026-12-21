@@ -17,7 +17,12 @@ export const genericAuthErrorMessage = "Sign-in did not complete. Please try aga
 export const sessionExpiredMessage = "Your session expired after one hour. Sign in again to continue.";
 
 export const emailVerificationMessage =
-  "Account created. We sent a verification email via Supabase. You can sign in now with your email and password.";
+  "Check your inbox and spam folder. Open the activation link before signing in.";
+
+export const emailNotActivatedMessage =
+  "Your email hasn’t been activated yet. Open the activation link in your email, then sign in again.";
+
+export const accountReadyMessage = "Account created. Sign in with your email and password.";
 
 export const creatorNoticeMessage =
   "Creator onboarding and creator login are temporarily disabled while we wait for approval from the appropriate regulatory agencies. This area is a work in progress.";

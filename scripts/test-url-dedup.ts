@@ -15,8 +15,10 @@
 
 import { randomBytes } from "node:crypto";
 import { config } from "dotenv";
+import { assertDbTestTarget } from "../lib/env-target";
 import { normaliseUrl } from "../lib/articles/dedup-keys";
 config({ path: ".env.local" });
+assertDbTestTarget();
 
 let insertArticles: typeof import("../lib/db/articles").insertArticles;
 let db: typeof import("../lib/db/client").db;

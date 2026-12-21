@@ -20,6 +20,7 @@ import {
 import { GUEST_ACCESS_COOKIE } from "@/lib/auth/guest-access";
 import { CREATOR_LOGIN_ENABLED } from "@/lib/feature-flags/regulatory";
 import { logWarning } from "@/lib/observability/logger";
+import { emailNotActivatedMessage } from "@/components/auth/login/login-copy";
 
 const emailPasswordBodySchema = z
   .object({
@@ -59,6 +60,71 @@ function isAllowedRedirectTo(request: NextRequest, redirectTo: string): boolean 
   } catch {
     return false;
   }
+}
+
+const RATE_LIMIT_AUTH_CODES = new Set([
+  "over_email_send_rate_limit",
+  "over_request_rate_limit",
+]);
+const TEMPORARY_AUTH_CODES = new Set(["request_timeout", "unexpected_failure", "conflict"]);
+
+interface AuthFailure {
+  code?: string;
+  status?: number;
+}
+
+function authFailureResponse(
+  request: NextRequest,
+  error: AuthFailure,
+  mode: "sign_in" | "sign_up"
+) {
+  const code = error.code ?? "";
+  const status = error.status ?? 0;
+
+  if (mode === "sign_in" && code === "email_not_confirmed") {
+    return apiErrorResponse({
+      request,
+      status: 403,
+      code: API_ERROR_CODES.EMAIL_NOT_CONFIRMED,
+      message: emailNotActivatedMessage,
+    });
+  }
+  if (RATE_LIMIT_AUTH_CODES.has(code) || status === 429) {
+    return apiErrorResponse({
+      request,
+      status: 429,
+      code: API_ERROR_CODES.RATE_LIMITED,
+      message: "Too many attempts. Wait a few minutes, then try again.",
+    });
+  }
+  if (TEMPORARY_AUTH_CODES.has(code) || status >= 500) {
+    return apiErrorResponse({
+      request,
+      status: 503,
+      code: API_ERROR_CODES.SERVICE_UNAVAILABLE,
+      message:
+        mode === "sign_up"
+          ? "Account creation is temporarily unavailable. Try again in a moment."
+          : "Sign-in is temporarily unavailable. Try again in a moment.",
+    });
+  }
+  if (mode === "sign_up" && code === "weak_password") {
+    return apiErrorResponse({
+      request,
+      status: 400,
+      code: API_ERROR_CODES.VALIDATION,
+      message: "Choose a stronger password.",
+    });
+  }
+  return apiErrorResponse({
+    request,
+    status: 400,
+    code: API_ERROR_CODES.INVALID_REQUEST,
+    message:
+      mode === "sign_up"
+        ? "Could not create account right now. If you already have an account, sign in instead."
+        : "Invalid email or password.",
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -191,7 +257,7 @@ export async function POST(request: NextRequest) {
 
   if (mode === "sign_up") {
     const supabase = createPublicServerClient();
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -202,18 +268,12 @@ export async function POST(request: NextRequest) {
         },
       },
     });
-    if (error) {
-      return apiErrorResponse({
-        request,
-        status: 400,
-        code: API_ERROR_CODES.INVALID_REQUEST,
-        message: "Could not create account right now.",
-      });
-    }
+    if (error) return authFailureResponse(request, error, "sign_up");
+    // No session means Supabase is waiting on email confirmation. Repeat signups for an
+    // existing address also return no session, so the response stays identical.
     return NextResponse.json({
       ok: true,
-      requiresEmailVerification: false,
-      verificationEmailSent: true,
+      requiresEmailVerification: !data.session,
     });
   }
 
@@ -226,14 +286,7 @@ export async function POST(request: NextRequest) {
     email,
     password,
   });
-  if (error) {
-    return apiErrorResponse({
-      request,
-      status: 400,
-      code: API_ERROR_CODES.INVALID_REQUEST,
-      message: "Invalid email or password.",
-    });
-  }
+  if (error) return authFailureResponse(request, error, "sign_in");
 
   const {
     data: { user },

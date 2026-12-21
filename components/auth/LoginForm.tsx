@@ -29,6 +29,11 @@ import {
   LOGIN_TEXT_MUTED,
   loginWarningTextStyle,
 } from "@/components/auth/login";
+import {
+  accountReadyMessage,
+  emailNotActivatedMessage,
+  emailVerificationMessage,
+} from "@/components/auth/login/login-copy";
 
 /**
  * OAuth / email-verification `redirect_to` must match this tab exactly (scheme + host + port).
@@ -71,7 +76,8 @@ export function LoginForm({
   const [showPassword, setShowPassword] = useState(false);
   const [emailMode, setEmailMode] = useState<"sign_in" | "sign_up">("sign_in");
   const [birthDate, setBirthDate] = useState("");
-  const [requiresEmailVerification, setRequiresEmailVerification] = useState(false);
+  const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
+  const requiresEmailVerification = verificationMessage !== null;
   const [oauthBusy, setOauthBusy] = useState(false);
   const [oauthProvider, setOauthProvider] = useState<Provider | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
@@ -172,6 +178,12 @@ export function LoginForm({
     setTurnstileErrorMessage(null);
   }
 
+  function showVerificationPanel(nextMessage: string) {
+    setVerificationMessage(nextMessage);
+    setPassword("");
+    setShowPassword(false);
+  }
+
   function retryTurnstileChallenge() {
     setTurnstileErrorMessage(null);
     setTurnstileToken(null);
@@ -246,15 +258,25 @@ export function LoginForm({
         turnstileToken: resolvedTurnstileToken,
       };
       const result = await submitEmailPasswordAuth({ payload });
+      if (!result.ok && result.requiresEmailVerification) {
+        showVerificationPanel(emailNotActivatedMessage);
+        return;
+      }
       if (!result.ok) {
         setMessage(result.errorMessage ?? "Could not continue with email/password.");
         resetTurnstileWidget();
         return;
       }
-      if (emailMode === "sign_up" || result.requiresEmailVerification) {
-        setRequiresEmailVerification(true);
+      if (payload.mode === "sign_up") {
+        if (result.requiresEmailVerification) {
+          showVerificationPanel(emailVerificationMessage);
+          return;
+        }
+        setEmailMode("sign_in");
         setPassword("");
         setShowPassword(false);
+        setMessage(accountReadyMessage);
+        resetTurnstileWidget();
         return;
       }
       window.location.assign(nextPath);
@@ -297,11 +319,14 @@ export function LoginForm({
 
         <EmailModeDivider isCreatorLogin={isCreatorLogin} />
 
-        {requiresEmailVerification ? (
+        {verificationMessage !== null ? (
           <EmailVerificationPanel
+            message={verificationMessage}
+            email={email.trim()}
             onBackToSignIn={() => {
-              setRequiresEmailVerification(false);
+              setVerificationMessage(null);
               setEmailMode("sign_in");
+              setMessage(null);
             }}
           />
         ) : (
@@ -332,6 +357,8 @@ export function LoginForm({
 
         {message ? (
           <p
+            role="status"
+            aria-live="polite"
             style={{
               ...loginWarningTextStyle,
               margin: "1rem 0 0",

@@ -94,7 +94,7 @@ export async function updateSession(
     pathname !== "/" ? isPublicPath(pathname) : hasGuestAccess;
   const allowsAnonymousFeedApi = hasGuestAccess && isPublicApiPath(pathname);
   // Scheduled jobs use CRON_SECRET, not browser cookies
-  if (pathname.startsWith("/api/cron")) {
+  if (pathname.startsWith("/api/cron") || pathname.startsWith("/api/admin/cron/")) {
     return finish(nextResponse());
   }
 

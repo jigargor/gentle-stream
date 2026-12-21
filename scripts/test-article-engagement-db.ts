@@ -8,7 +8,9 @@
  */
 
 import { config } from "dotenv";
+import { assertDbTestTarget } from "../lib/env-target";
 config({ path: ".env.local" });
+assertDbTestTarget();
 
 let db: typeof import("../lib/db/client").db;
 let insertArticles: typeof import("../lib/db/articles").insertArticles;

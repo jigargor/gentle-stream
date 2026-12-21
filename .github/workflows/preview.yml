@@ -1,0 +1,78 @@
+# preview.yml
+#
+# Trusted preview deploy for `develop` (pushes only — never fork PRs).
+# Builds with Vercel's Preview environment variables, which must point at the
+# non-production development Supabase project. The build is refused unless the
+# pulled env passes scripts/ci/check-deploy-target.ts (APP_ENV, SUPABASE_PROJECT_REF,
+# SUPABASE_PRODUCTION_PROJECT_REF; the URL must not be the production project).
+#
+# Vercel runs vercel.json crons only for production deployments, so previews never
+# execute scheduled jobs.
+
+name: preview
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+concurrency:
+  group: preview-deploy-${{ github.repository }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  deploy-preview:
+    name: Deploy develop preview
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: Preview
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Check preview deploy is configured
+        id: configured
+        run: |
+          if [ -z "${{ secrets.VERCEL_TOKEN }}" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "::warning title=Preview deploy skipped::Preview environment is missing VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.configured.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.configured.outputs.ok == 'true'
+        with:
+          node-version: "24"
+          cache: "npm"
+      - name: Pin npm version
+        if: steps.configured.outputs.ok == 'true'
+        run: npm install --global npm@11.6.1
+      - name: Install dependencies
+        if: steps.configured.outputs.ok == 'true'
+        run: npm ci || npm ci --legacy-peer-deps
+      - name: Install Vercel CLI
+        if: steps.configured.outputs.ok == 'true'
+        run: npm install --global vercel@latest
+      - name: Pull Vercel preview environment
+        if: steps.configured.outputs.ok == 'true'
+        run: vercel pull --yes --environment=preview --git-branch=develop --token=${{ secrets.VERCEL_TOKEN }}
+      - name: Verify preview uses the development Supabase project
+        if: steps.configured.outputs.ok == 'true'
+        run: npx tsx scripts/ci/check-deploy-target.ts .vercel/.env.preview.local preview
+        env:
+          SUPABASE_PRODUCTION_PROJECT_REF: ${{ vars.SUPABASE_PRODUCTION_PROJECT_REF }}
+      - name: Build preview
+        if: steps.configured.outputs.ok == 'true'
+        run: vercel build --token=${{ secrets.VERCEL_TOKEN }}
+      - name: Deploy preview
+        if: steps.configured.outputs.ok == 'true'
+        run: |
+          url=$(vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }})
+          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"

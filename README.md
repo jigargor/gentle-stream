@@ -184,6 +184,20 @@ In Supabase **SQL Editor**, run in order:
 
 This creates articles, fingerprints, games, profiles, avatars, saves/likes, `username_set_at`, etc.
 
+#### Development database (separate from production)
+
+Local dev, DB integration tests and `develop` previews use a **separate non-production Supabase project** with synthetic data only. Never copy production users or point these tiers at production credentials.
+
+1. Create a new, empty Supabase project for development.
+2. `npm run db:bootstrap-sql` writes `dev-bootstrap.sql` (schema + every migration in order, git-ignored). Paste it into that project's SQL Editor. Only run it on an empty non-production project.
+3. In `.env.local`, set the development URL and keys plus `APP_ENV=development`, `SUPABASE_PROJECT_REF=<dev ref>` and `SUPABASE_PRODUCTION_PROJECT_REF=<prod ref>`. `npm run db:check-target` confirms the target.
+4. `npm run db:seed-dev` inserts synthetic stories (prefixed `DEV_SEED`) and the game word pool. It refuses to run against production.
+5. Match production auth settings in the dev project: **Confirm email** on, Site URL and redirect URLs for `http://localhost:3000/auth/callback` and the preview domain.
+
+**Promoting schema changes:** add a new incremental `lib/db/migrations/NNN_*.sql`, apply it to the development project first, run the integration suite there, then apply the same reviewed file to production before (or together with) the `main` deploy that needs it. Do not replay the full bootstrap on production.
+
+**Rollback:** redeploy the previous production build with `vercel rollback` (or promote an earlier deployment in Vercel). Migrations are forward-only; ship a new compensating migration rather than editing an applied one.
+
 ### 3. Environment variables
 
 ```bash
@@ -279,12 +293,27 @@ Header: `Authorization: Bearer <CRON_SECRET>`.
 
 | Route | Schedule (vercel.json) | Role |
 |-------|-------------------------|------|
-| `GET /api/cron/scheduler` | Every 10 min | Stock check → ingest when low or stale |
-| `GET /api/cron/tagger` | Every 3 min | Tag untagged articles |
+| `GET /api/cron/scheduler` | Every 30 min | Stock check → ingest when low or stale |
+| `GET /api/cron/tagger` | Every 10 min | Tag untagged articles |
+| `GET /api/cron/translate` | Every 30 min | Translation backlog |
 | `GET /api/cron/cleanup` | Daily 03:00 UTC | No-op (TTL cleanup disabled) |
 | `GET /api/cron/games` | Every 6 hours | Maintains game pools |
-| `GET /api/cron/engagement-health` | Every 15 min | Engagement freshness and guardrail checks |
-| `GET /api/cron/affinity-refresh` | Every 15 min | Refreshes user-category affinity features |
+| `GET /api/cron/engagement-health` | Hourly | Engagement freshness and guardrail checks |
+| `GET /api/cron/affinity-refresh` | Every 30 min | Refreshes user-category affinity features |
+
+Vercel runs these schedules only on production deployments; previews and local dev never execute them.
+
+### System health check
+
+`GET /api/cron/health` (same bearer header) returns a read-only report for the database, ingest scheduler, tagger backlog, moderation queue, translation backlog, RSS feeds, LLM providers and game pools. Each check is `ok`, `warn` or `fail`. The response is HTTP 503 when anything fails, so uptime monitors can poll it directly. It never runs a job. Add `?probe=llm` to validate the Anthropic key via the free models endpoint.
+
+```bash
+npm run health                                   # local dev server
+npm run health -- https://your-domain.com        # deployed (CRON_SECRET must match)
+npm run health -- https://your-domain.com --probe-llm --json
+```
+
+The other cron routes (`scheduler`, `tagger`, `translate`, `games`, `affinity-refresh`) **perform work and spend tokens** when called; check their schedules in Vercel → Cron Jobs instead.
 
 ### Ingest log inspection
 
@@ -318,13 +347,22 @@ Clickwrap / consent behavior:
 ### Production flow
 
 1. Merge to **`main`** (e.g. via PR from `develop`).
-2. **GitHub Actions** `deploy.yml` runs typecheck, build, unit tests, integration tests (with secrets from the **Production** environment), then **`vercel deploy --prod`**, then HTTP smoke tests.
+2. **GitHub Actions** `deploy.yml` refuses any ref other than `main` (including manual runs), runs typecheck, build, unit tests and DB integration tests (against the **Development** environment's non-production project), verifies the pulled Vercel production env targets the production Supabase project, then **`vercel deploy --prod`**, then HTTP smoke tests.
+3. Pushes to **`develop`** run `preview.yml`, which pulls the Vercel **Preview** env, refuses to build if it points at production, and deploys a non-production preview.
 
-Set GitHub **repository or environment secrets** as required by the workflow (Vercel token/org/project, Supabase URL + service role for integration, public Supabase keys for build placeholders, `CRON_SECRET`, etc.). **Environment-scoped secrets** only apply to jobs that declare `environment: Production` — match your workflow to your GitHub Environment configuration.
+GitHub environments:
+
+| Environment | Used by | Holds |
+|-------------|---------|-------|
+| `Development` | DB integration job | Dev Supabase URL/keys (secrets); `APP_ENV=development`, `SUPABASE_PROJECT_REF`, `SUPABASE_PRODUCTION_PROJECT_REF` (variables) |
+| `Preview` | `preview.yml` | Vercel token/org/project; `SUPABASE_PRODUCTION_PROJECT_REF` |
+| `Production` | `deploy.yml` deploy job | Vercel token/org/project, `CRON_SECRET`; `SUPABASE_PRODUCTION_PROJECT_REF` |
+
+Restrict `Production` to the `main` branch and `Preview` to `develop` under each environment's deployment branch rules. If `Development` is not configured, the integration job is skipped with a warning; it never falls back to production credentials. See `docs/env-matrix.md`.
 
 ### Vercel project
 
-Add the same env vars as production. `vercel.json` currently allows Git-triggered deployment on `main`, so if you want Action-only promotion, disable Git deployment for `main` in Vercel project settings (or set `git.deploymentEnabled.main` to `false`).
+`vercel.json` disables Git-triggered deployments for every branch, so GitHub Actions is the only deploy path. Set production keys in the Vercel **Production** environment and development-project keys (with `APP_ENV=preview`) in **Preview**. `NEXT_PUBLIC_*` values are inlined at build time, so redeploy after changing them.
 
 On **Hobby** plan, verify cron behaviour; external schedulers can hit cron URLs with the secret if needed.
 

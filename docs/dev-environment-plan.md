@@ -2,6 +2,8 @@
 
 This document outlines a practical, step-by-step plan to create a true development environment that is isolated from production, including backend services, database, domain/subdomains, CI/CD wiring, migration strategy, branching model, and cost considerations.
 
+> **Implemented today:** one shared non-production Supabase project serves local dev, DB integration tests (GitHub `Development` environment) and `develop` previews (`preview.yml`); `main` alone deploys production. Bootstrap, seeding, target guards, promotion and rollback are documented in the README "Development database" section and `docs/env-matrix.md`. Staging below remains a future step.
+
 ## Recommended Environment Topology
 
 Use four environments:

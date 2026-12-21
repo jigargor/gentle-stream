@@ -12,8 +12,10 @@
  */
 
 import { config } from "dotenv";
+import { assertDbTestTarget } from "../lib/env-target";
 import type { StoredArticle } from "../lib/types";
 config({ path: ".env.local" });
+assertDbTestTarget();
 
 let buildAffinityIndex: typeof import("../lib/feed/recommendationScore").buildAffinityIndex;
 let scoreArticleWithEngagement: typeof import("../lib/feed/recommendationScore").scoreArticleWithEngagement;

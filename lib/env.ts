@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { APP_ENVIRONMENTS, findProjectRefMismatch, parseSupabaseProjectRef } from "@/lib/env-target";
 
 const optionalTrimmedString = z.preprocess(
   (value) => {
@@ -23,8 +24,17 @@ const optionalNumberString = z.preprocess((value) => {
   return Number.isFinite(parsed) ? parsed : undefined;
 }, z.number().optional());
 
-const envSchema = z.object({
+const envObjectSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  /** Deployment tier; independent of NODE_ENV (Vercel previews build with NODE_ENV=production). */
+  APP_ENV: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() ? value.trim() : undefined),
+    z.enum(APP_ENVIRONMENTS).optional()
+  ),
+  /** Expected Supabase project ref for this deployment; must match NEXT_PUBLIC_SUPABASE_URL. */
+  SUPABASE_PROJECT_REF: optionalTrimmedString,
+  /** Production project ref; non-production tiers are rejected when pointed at it. */
+  SUPABASE_PRODUCTION_PROJECT_REF: optionalTrimmedString,
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
@@ -111,6 +121,31 @@ const envSchema = z.object({
   CRON_GAMES_LLM_ENABLED: optionalBooleanString,
   RATE_LIMIT_DISABLED: optionalBooleanString,
   RATE_LIMIT_USE_MEMORY: optionalBooleanString,
+});
+
+const envSchema = envObjectSchema.superRefine((env, ctx) => {
+  const mismatch = findProjectRefMismatch({
+    SUPABASE_PROJECT_REF: env.SUPABASE_PROJECT_REF,
+    NEXT_PUBLIC_SUPABASE_URL: env.NEXT_PUBLIC_SUPABASE_URL,
+  });
+  if (mismatch) ctx.addIssue({ code: "custom", path: ["SUPABASE_PROJECT_REF"], message: mismatch });
+
+  const productionRef = env.SUPABASE_PRODUCTION_PROJECT_REF;
+  if (!productionRef || !env.APP_ENV) return;
+  const isProductionTarget =
+    parseSupabaseProjectRef(env.NEXT_PUBLIC_SUPABASE_URL) === productionRef;
+  if (env.APP_ENV !== "production" && isProductionTarget)
+    ctx.addIssue({
+      code: "custom",
+      path: ["NEXT_PUBLIC_SUPABASE_URL"],
+      message: `APP_ENV=${env.APP_ENV} must not use the production Supabase project.`,
+    });
+  if (env.APP_ENV === "production" && !isProductionTarget)
+    ctx.addIssue({
+      code: "custom",
+      path: ["NEXT_PUBLIC_SUPABASE_URL"],
+      message: "APP_ENV=production must use the production Supabase project.",
+    });
 });
 
 export type Env = z.infer<typeof envSchema>;

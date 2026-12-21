@@ -9,7 +9,9 @@
  */
 
 import { config } from "dotenv";
+import { assertDbTestTarget } from "../lib/env-target";
 config({ path: ".env.local" });
+assertDbTestTarget();
 
 import type { Category } from "../lib/constants";
 

@@ -22,6 +22,44 @@ vi.mock("@/lib/supabase/client", () => ({
   createClient: () => createClientMock(),
 }));
 
+function stubLocation() {
+  const assignMock = vi.fn();
+  vi.stubGlobal(
+    "location",
+    { origin: "http://127.0.0.1:3000", assign: assignMock } as unknown as Location
+  );
+  return assignMock;
+}
+
+function fillCredentials() {
+  fireEvent.change(screen.getByLabelText("Email"), {
+    target: { value: "reader@example.com" },
+  });
+  fireEvent.change(screen.getByLabelText("Password"), {
+    target: { value: "password123" },
+  });
+}
+
+function submitFormFor(buttonName: string) {
+  const form = screen.getByRole("button", { name: buttonName }).closest("form");
+  if (!form) throw new Error(`Expected form for ${buttonName}`);
+  fireEvent.submit(form);
+}
+
+function submitSignIn() {
+  fillCredentials();
+  submitFormFor("Sign in with email");
+}
+
+function submitSignUp() {
+  fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+  fillCredentials();
+  fireEvent.change(screen.getByLabelText("Birthdate"), {
+    target: { value: "1990-01-01" },
+  });
+  submitFormFor("Create account");
+}
+
 describe("LoginForm", () => {
   beforeEach(() => {
     createClientMock.mockReset();
@@ -101,40 +139,77 @@ describe("LoginForm", () => {
     expect(passwordInput.type).toBe("password");
   });
 
-  it("shows sign-up success state with back-to-sign-in action", async () => {
-    const fetchMock = vi.mocked(fetch);
-    fetchMock.mockResolvedValue(
-      new Response(
-        JSON.stringify({ requiresEmailVerification: false, verificationEmailSent: true }),
-        { status: 200 }
-      )
+  it("asks the user to activate their email after sign-up", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, requiresEmailVerification: true }), { status: 200 })
     );
-    vi.stubGlobal(
-      "location",
-      { origin: "http://127.0.0.1:3000", assign: vi.fn() } as unknown as Location
-    );
+    const assignMock = stubLocation();
 
     render(<LoginForm authRedirectBaseFromServer="http://127.0.0.1:3000" />);
+    submitSignUp();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
-    fireEvent.change(screen.getByLabelText("Email"), {
-      target: { value: "reader@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText("Password"), {
-      target: { value: "password123" },
-    });
-    fireEvent.change(screen.getByLabelText("Birthdate"), {
-      target: { value: "1990-01-01" },
-    });
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent(/Open the activation link before signing in/);
+    expect(status).toHaveTextContent("reader@example.com");
+    expect(screen.queryByText(/sign in now/i)).not.toBeInTheDocument();
+    expect(assignMock).not.toHaveBeenCalled();
 
-    const submitButton = screen.getByRole("button", { name: "Create account" });
-    const form = submitButton.closest("form");
-    if (!form) throw new Error("Expected sign-up form to exist");
-    fireEvent.submit(form);
-
-    expect(await screen.findByText(/Account created\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
     expect(screen.getByRole("button", { name: "Sign in with email" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("reader@example.com");
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+  });
+
+  it("returns to sign-in when the project auto-confirms the account", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, requiresEmailVerification: false }), { status: 200 })
+    );
+    const assignMock = stubLocation();
+
+    render(<LoginForm authRedirectBaseFromServer="http://127.0.0.1:3000" />);
+    submitSignUp();
+
+    expect(
+      await screen.findByText("Account created. Sign in with your email and password.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in with email" })).toBeInTheDocument();
+    expect(assignMock).not.toHaveBeenCalled();
+  });
+
+  it("explains that the email is not activated when signing in too early", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: "not activated", code: "ERR_EMAIL_NOT_CONFIRMED" }),
+        { status: 403 }
+      )
+    );
+    const assignMock = stubLocation();
+
+    render(<LoginForm authRedirectBaseFromServer="http://127.0.0.1:3000" />);
+    submitSignIn();
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Your email hasn’t been activated yet."
+    );
+    expect(screen.queryByText("Invalid email or password.")).not.toBeInTheDocument();
+    expect(assignMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the generic error for a wrong password", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: "Invalid email or password.", code: "ERR_INVALID_REQUEST" }),
+        { status: 400 }
+      )
+    );
+    const assignMock = stubLocation();
+
+    render(<LoginForm authRedirectBaseFromServer="http://127.0.0.1:3000" />);
+    submitSignIn();
+
+    expect(await screen.findByText("Invalid email or password.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in with email" })).toBeInTheDocument();
+    expect(assignMock).not.toHaveBeenCalled();
   });
 
   it("blocks sign-up when birthdate would produce negative age", async () => {

@@ -1,9 +1,11 @@
 # deploy.yml
 #
 # Production deploy path: push to `main` only (includes merging a PR into main).
-# Vercel Git auto-deploy is off in vercel.json (`git.deploymentEnabled: false`)
-# so previews and duplicate prod builds from the Vercel GitHub app do not run;
-# this workflow is the only trigger for `vercel deploy --prod`.
+# Vercel Git auto-deploy is off for every branch in vercel.json
+# (`git.deploymentEnabled`), so this workflow is the only trigger for
+# `vercel deploy --prod`. Manual dispatch is refused on any ref other than main.
+# Develop previews deploy from preview.yml against the development Supabase project.
+# DB integration tests run against the Development environment, never Production.
 #
 # Setup required (one-time):
 #   1. Install Vercel CLI: npm i -g vercel
@@ -37,7 +39,19 @@ permissions:
   deployments: write
 
 jobs:
+  guard-ref:
+    name: Require main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse production deploys from other refs
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production deploys run only from main (got $GITHUB_REF)."
+            exit 1
+          fi
+
   quality:
+    needs: [guard-ref]
     # Repo-qualified ref so GitHub Actions tooling can resolve the callee (local `./…` is valid on
     # runners but many editors report "Unable to find reusable workflow"). Pin to default branch.
     uses: jigargor/gentle-stream/.github/workflows/ci-reusable.yml@main
@@ -76,6 +90,11 @@ jobs:
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Verify production Supabase target
+        run: npx tsx scripts/ci/check-deploy-target.ts .vercel/.env.production.local production
+        env:
+          SUPABASE_PRODUCTION_PROJECT_REF: ${{ vars.SUPABASE_PRODUCTION_PROJECT_REF }}
 
       - name: Build project (Vercel)
         run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}

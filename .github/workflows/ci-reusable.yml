@@ -3,9 +3,10 @@
 # Callable workflow: typecheck, production build, unit tests, and optional DB
 # integration. Used by ci.yml (PRs + non-main branches) and deploy.yml (main).
 #
-# Integration needs Supabase credentials. If those live in a GitHub Environment
-# (e.g. Production), this job must set `environment` so they appear in `secrets`.
-# Fork PRs skip integration (run-integration: false).
+# Integration needs Supabase credentials from the GitHub `Development` environment,
+# which must point at a non-production project. The job is skipped with a warning
+# when that environment is not configured. Fork PRs skip integration
+# (run-integration: false).
 
 name: CI (reusable)
 
@@ -121,24 +122,43 @@ jobs:
     if: inputs.run-integration
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: Production
-    # Same as fast-checks: any script importing lib/db/client needs full Supabase env at parse time.
-    # Add these to the Production environment (or repository secrets) so they are never undefined.
+    # These scripts insert, update, and delete rows. They run only against the
+    # non-production Supabase project configured in the Development environment,
+    # never against Production (see docs/env-matrix.md).
+    environment: Development
     env:
+      APP_ENV: ${{ vars.APP_ENV }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      SUPABASE_PRODUCTION_PROJECT_REF: ${{ vars.SUPABASE_PRODUCTION_PROJECT_REF }}
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
+      - name: Check Development database is configured
+        id: target
+        run: |
+          if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_PROJECT_REF" ] || [ -z "$SUPABASE_PRODUCTION_PROJECT_REF" ] || [ -z "$APP_ENV" ]; then
+            echo "::warning title=DB integration skipped::Development environment is missing Supabase secrets or APP_ENV / SUPABASE_PROJECT_REF / SUPABASE_PRODUCTION_PROJECT_REF variables. Configure a non-production project to enable these tests."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.target.outputs.configured == 'true'
       - uses: actions/setup-node@v4
+        if: steps.target.outputs.configured == 'true'
         with:
           node-version: "24"
           cache: "npm"
       - name: Pin npm version
+        if: steps.target.outputs.configured == 'true'
         run: npm install --global npm@11.6.1
       - name: Install dependencies
+        if: steps.target.outputs.configured == 'true'
         run: |
           npm --version
           node --version
           npm ci || npm ci --legacy-peer-deps
-      - run: npm run ci:integration
+      - name: DB integration (guarded against production targets)
+        if: steps.target.outputs.configured == 'true'
+        run: npm run ci:integration

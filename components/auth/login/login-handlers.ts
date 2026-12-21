@@ -1,10 +1,11 @@
 import type { Provider, SupabaseClient } from "@supabase/supabase-js";
 import { resolveAuthRedirectBase } from "@/components/auth/login-form-utils";
-import type {
-  ApiErrorResponse,
-  EmailPasswordAuthRequest,
-  EmailPasswordAuthResponse,
-  GuestAccessRequest,
+import {
+  EMAIL_NOT_CONFIRMED_ERROR_CODE,
+  type ApiErrorResponse,
+  type EmailPasswordAuthRequest,
+  type EmailPasswordAuthResponse,
+  type GuestAccessRequest,
 } from "./login-contracts";
 
 const REDIRECT_BASE_ERROR_MESSAGE =
@@ -89,7 +90,7 @@ export async function submitEmailPasswordAuth(
     return {
       ok: false,
       errorMessage: getApiErrorMessage(body, GENERIC_EMAIL_PASSWORD_ERROR),
-      requiresEmailVerification: false,
+      requiresEmailVerification: body.code === EMAIL_NOT_CONFIRMED_ERROR_CODE,
     };
   }
 

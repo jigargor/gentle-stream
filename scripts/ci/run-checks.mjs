@@ -51,6 +51,7 @@ const fastChecks = [
 ];
 
 const integrationChecks = [
+  npx("tsx", "scripts/ci/check-db-target.ts"),
   npx("tsx", "scripts/test-dedup.ts"),
   npx("tsx", "scripts/test-url-dedup.ts"),
   npx("tsx", "scripts/test-moderation-gating.ts"),

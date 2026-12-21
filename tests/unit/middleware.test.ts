@@ -81,6 +81,16 @@ describe("updateSession middleware", () => {
     expect(res.status).toBe(200);
   });
 
+  it("passes through cron-authenticated admin routes while anonymous", async () => {
+    const mutableEnv = process.env as Record<string, string | undefined>;
+    mutableEnv.NODE_ENV = "development";
+    delete mutableEnv.AUTH_DISABLED;
+    const { updateSession } = await import("@/lib/supabase/middleware");
+    const req = new NextRequest("http://localhost:3000/api/admin/cron/ingest-logs");
+    const res = await updateSession(req);
+    expect(res.status).toBe(200);
+  });
+
   it("passes through /api/game without Supabase auth lookup", async () => {
     const mutableEnv = process.env as Record<string, string | undefined>;
     mutableEnv.NODE_ENV = "development";

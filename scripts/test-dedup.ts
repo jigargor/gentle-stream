@@ -14,7 +14,9 @@
 
 import { randomBytes } from "node:crypto";
 import { config } from "dotenv";
+import { assertDbTestTarget } from "../lib/env-target";
 config({ path: ".env.local" });
+assertDbTestTarget();
 
 let insertArticles: typeof import("../lib/db/articles").insertArticles;
 let buildHeadlineFingerprint: typeof import("../lib/db/articles").buildHeadlineFingerprint;

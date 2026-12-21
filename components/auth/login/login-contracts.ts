@@ -18,4 +18,7 @@ export interface GuestAccessRequest {
 
 export interface ApiErrorResponse {
   error?: string;
+  code?: string;
 }
+
+export const EMAIL_NOT_CONFIRMED_ERROR_CODE = "ERR_EMAIL_NOT_CONFIRMED";

@@ -56,3 +56,13 @@ Supabase keys can be placeholders when auth is disabled — the feed will show "
 - The `npm run build` command succeeds with placeholder Supabase env vars — the app validates `NEXT_PUBLIC_SUPABASE_URL` as a URL, so use a URL-shaped placeholder like `https://placeholder.supabase.co`.
 - Game API endpoints (`/api/game/sudoku`, `/api/game/word-search`, `/api/game/killer-sudoku`, `/api/game/nonogram`, `/api/game/crossword`, `/api/game/connections`) work without a database — they generate puzzles on the fly.
 - Turnstile must be explicitly disabled (`NEXT_PUBLIC_TURNSTILE_ENABLED=0`, `TURNSTILE_ENABLED=0`) or real keys provided; otherwise the login page may block.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

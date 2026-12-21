@@ -203,7 +203,7 @@ export function EmailPasswordForm({
         {isCreatorLogin
           ? "Creator accounts require verified email and verified phone before access."
           : emailMode === "sign_up"
-            ? "We will create your account and send a verification email through Supabase. You can still sign in with password right away."
+            ? "We will create your account and email you an activation link. Open it before signing in."
             : "Use the password linked to your account."}
       </p>
 
